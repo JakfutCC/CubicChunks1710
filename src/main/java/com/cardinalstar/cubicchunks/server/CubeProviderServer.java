@@ -64,8 +64,6 @@ import com.cardinalstar.cubicchunks.world.cube.BlankCube;
 import com.cardinalstar.cubicchunks.world.cube.Cube;
 import com.cardinalstar.cubicchunks.world.cube.ICubeProviderInternal;
 import com.cardinalstar.cubicchunks.world.savedata.WorldFormatSavedData;
-import com.google.common.collect.ListMultimap;
-import com.google.common.collect.MultimapBuilder;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap;
 import it.unimi.dsi.fastutil.ints.IntComparator;
@@ -111,10 +109,6 @@ public class CubeProviderServer extends ChunkProviderServer
     private int loadedColumns, loadedCubes;
     private long lastTickEnd = 0, loadTimeAccumulator;
 
-    private final ListMultimap<ChunkCoordIntPair, Runnable> pendingAsyncChunkLoads = MultimapBuilder.hashKeys()
-        .arrayListValues()
-        .build();
-
     private final ObjectLinkedOpenHashSet<CubeLoaderCallback> callbacks = new ObjectLinkedOpenHashSet<>();
 
     public CubeProviderServer(WorldServer worldServer, IChunkLoader chunkLoader, IWorldGenerator worldGenerator,
@@ -158,9 +152,6 @@ public class CubeProviderServer extends ChunkProviderServer
             CubeProviderServer.this.loadedChunks.add(column);
 
             column.lastSaveTime = CubeProviderServer.this.worldServer.getTotalWorldTime();
-
-            pendingAsyncChunkLoads.removeAll(new ChunkCoordIntPair(column.xPosition, column.zPosition))
-                .forEach(Runnable::run);
 
             callbacks.forEach(c -> c.onColumnLoaded(column));
 
@@ -243,8 +234,8 @@ public class CubeProviderServer extends ChunkProviderServer
     }
 
     /**
-     * Loads Chunk (Column) if it can be loaded from disk, or returns already loaded one.
-     * Doesn't generate new Columns.
+     * If this Column is already loaded - returns it.
+     * Loads from disk if possible, otherwise generates new Column, like Forge's method.
      */
     @Nullable
     @Override
@@ -254,17 +245,19 @@ public class CubeProviderServer extends ChunkProviderServer
     }
 
     /**
-     * Load chunk asynchronously. Currently, CubicChunks only loads synchronously.
+     * Load chunk asynchronously. Currently, CubicChunks only loads synchronously, so the runnable runs right away.
      */
     @Nullable
     @Override
     @Deprecated
     public Chunk loadChunk(int columnX, int columnZ, @Nullable Runnable runnable) {
+        Chunk column = provideColumn(columnX, columnZ);
+
         if (runnable != null) {
-            pendingAsyncChunkLoads.put(new ChunkCoordIntPair(columnX, columnZ), runnable);
+            runnable.run();
         }
 
-        return getColumn(columnX, columnZ, Requirement.LOAD);
+        return column;
     }
 
     /**
