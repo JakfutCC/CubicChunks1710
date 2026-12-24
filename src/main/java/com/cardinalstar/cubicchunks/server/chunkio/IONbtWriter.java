@@ -59,7 +59,7 @@ import com.falsepattern.chunk.internal.DataRegistryImpl;
 import cpw.mods.fml.common.FMLLog;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.PooledByteBufAllocator;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
 @ParametersAreNonnullByDefault
 class IONbtWriter {
@@ -343,7 +343,7 @@ class IONbtWriter {
         }
         WorldServer worldServer = cube.getWorld();
 
-        ObjectOpenHashSet<NextTickListEntry> ticks = ((ICubicWorldInternal.Server) worldServer).getScheduledTicks()
+        ReferenceOpenHashSet<NextTickListEntry> ticks = ((ICubicWorldInternal.Server) worldServer).getScheduledTicks()
             .getForCube(cube.getCoords());
         if (ticks != null) {
             out.addAll(ticks);
