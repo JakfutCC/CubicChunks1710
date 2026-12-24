@@ -235,7 +235,9 @@ public class CubeLoaderServer implements ICubeLoader {
 
         if (effort == Requirement.GET_CACHED) return null;
 
-        if (cubeInfo == null) {
+        boolean isNew = cubeInfo == null;
+
+        if (isNew) {
             cubes.put(cubeInfo = new CubeInfo(x, y, z));
         }
 
@@ -246,13 +248,20 @@ public class CubeLoaderServer implements ICubeLoader {
         try {
             success = cubeInfo.initialize(effort);
         } catch (Throwable throwable) {
+            if (isNew && cubeInfo.cube == null) {
+                cubes.remove(cubeInfo);
+            }
+
             throw new RuntimeException(String.format("Could not generate cube at %d,%d,%d", x, y, z), throwable);
         }
 
         changed |= cubeInfo.updateInitLevel();
 
         if (cubeInfo.cube == null) {
-            cubes.remove(cubeInfo);
+            // A load event listener may request the cube that is being loaded; that request must keep its entry
+            if (isNew) {
+                cubes.remove(cubeInfo);
+            }
         } else {
             if (success && changed) {
                 invokeGenerateCallback(cubeInfo.cube, cubeInfo.getInitLevel());
@@ -781,6 +790,9 @@ public class CubeLoaderServer implements ICubeLoader {
                 return false;
             }
 
+            // A listener to the column's load events loaded this cube
+            if (this.cube != null) return true;
+
             this.cube = new BoundaryCube(this.column.column, this.getY());
             onCubeLoaded();
             return true;
@@ -802,6 +814,9 @@ public class CubeLoaderServer implements ICubeLoader {
             // Cubes should always have a containing column unless someone's deleting files. Try to load it, or fail if
             // the column is missing.
             ensureColumn(Requirement.LOAD);
+
+            // A listener to the column's load events loaded this cube
+            if (source != ObjectSource.None) return;
 
             if (this.column == null) {
                 CubicChunks.LOGGER.error(
@@ -851,7 +866,12 @@ public class CubeLoaderServer implements ICubeLoader {
                 // Try to get any columns that already exist, since the generator may re-generate it if it thinks the
                 // column is missing.
                 ensureColumn(Requirement.LOAD);
+            }
 
+            // A listener to the column's load events may have generated this cube already
+            if (isInitedTo(requestedInitLevel)) return true;
+
+            if (source == ObjectSource.None) {
                 GenerationResult<Cube> result;
                 try {
                     this.generating = true;
