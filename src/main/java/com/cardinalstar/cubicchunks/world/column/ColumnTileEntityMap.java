@@ -22,11 +22,14 @@ package com.cardinalstar.cubicchunks.world.column;
 
 import java.util.AbstractCollection;
 import java.util.AbstractSet;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
+import java.util.function.Function;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -40,7 +43,6 @@ import org.jetbrains.annotations.NotNull;
 import com.cardinalstar.cubicchunks.api.IColumn;
 import com.cardinalstar.cubicchunks.api.ICube;
 import com.cardinalstar.cubicchunks.util.Coords;
-import com.google.common.collect.AbstractIterator;
 
 @ParametersAreNonnullByDefault
 public class ColumnTileEntityMap implements Map<ChunkPosition, TileEntity> {
@@ -85,13 +87,13 @@ public class ColumnTileEntityMap implements Map<ChunkPosition, TileEntity> {
 
     @Override
     public boolean containsValue(Object o) {
-        if (!(o instanceof TileEntity)) {
+        if (!(o instanceof TileEntity te)) {
             return false;
         }
-        int y = Coords.blockToCube(((TileEntity) o).yCoord);
-        ICube cube = column.getCube(y);
-        assert cube != null : "Cube is null but tile entity in it exists!";
-        return cube.getTileEntityMap()
+
+        ICube cube = column.getLoadedCube(Coords.blockToCube(te.yCoord));
+
+        return cube != null && cube.getTileEntityMap()
             .containsValue(o);
     }
 
@@ -167,28 +169,7 @@ public class ColumnTileEntityMap implements Map<ChunkPosition, TileEntity> {
             @Nonnull
             @Override
             public Iterator<ChunkPosition> iterator() {
-                return new AbstractIterator<>() {
-
-                    private final Iterator<? extends ICube> cubes = column.getLoadedCubes()
-                        .iterator();
-                    private Iterator<ChunkPosition> withinCube = null;
-
-                    @Override
-                    protected ChunkPosition computeNext() {
-                        while (withinCube == null || !withinCube.hasNext()) {
-                            if (!cubes.hasNext()) {
-                                return this.endOfData();
-                            }
-
-                            withinCube = cubes.next()
-                                .getTileEntityMap()
-                                .keySet()
-                                .iterator();
-                        }
-
-                        return withinCube.next();
-                    }
-                };
+                return iterate(Map::keySet);
             }
 
             @Override
@@ -225,53 +206,12 @@ public class ColumnTileEntityMap implements Map<ChunkPosition, TileEntity> {
 
             @Override
             public @NotNull Iterator<TileEntity> iterator() {
-                return new Iterator<>() {
-
-                    private final Iterator<? extends ICube> cubes = column.getLoadedCubes()
-                        .iterator();
-                    private Iterator<TileEntity> curIt = !cubes.hasNext() ? null
-                        : cubes.next()
-                            .getTileEntityMap()
-                            .values()
-                            .iterator();
-                    private TileEntity nextVal;
-
-                    @Override
-                    public boolean hasNext() {
-                        if (nextVal != null) {
-                            return true;
-                        }
-                        if (curIt == null) {
-                            return false;
-                        }
-                        while (!curIt.hasNext() && cubes.hasNext()) {
-                            curIt = cubes.next()
-                                .getTileEntityMap()
-                                .values()
-                                .iterator();
-                        }
-                        if (!curIt.hasNext()) {
-                            return false;
-                        }
-                        nextVal = curIt.next();
-                        return true;
-                    }
-
-                    @Override
-                    public TileEntity next() {
-                        if (hasNext()) {
-                            TileEntity next = nextVal;
-                            nextVal = null;
-                            return next;
-                        }
-                        throw new NoSuchElementException();
-                    }
-                };
+                return iterate(Map::values);
             }
 
             @Override
             public boolean add(TileEntity te) {
-                return ColumnTileEntityMap.this.put(new ChunkPosition(te.xCoord, te.yCoord, te.zCoord), te) == null;
+                return ColumnTileEntityMap.this.put(keyOf(te), te) == null;
             }
 
             @Override
@@ -279,7 +219,7 @@ public class ColumnTileEntityMap implements Map<ChunkPosition, TileEntity> {
                 if (!(o instanceof TileEntity te)) {
                     return false;
                 }
-                return ColumnTileEntityMap.this.remove(new ChunkPosition(te.xCoord, te.yCoord, te.zCoord), te);
+                return ColumnTileEntityMap.this.remove(keyOf(te), te);
             }
 
             @Override
@@ -305,64 +245,68 @@ public class ColumnTileEntityMap implements Map<ChunkPosition, TileEntity> {
 
             @Override
             public boolean contains(Object o) {
-                return ColumnTileEntityMap.this.containsKey(o);
+                return o instanceof Entry<?, ?>entry && entry.getValue() != null
+                    && entry.getValue()
+                        .equals(ColumnTileEntityMap.this.get(entry.getKey()));
             }
 
             @Nonnull
             @Override
             public Iterator<Entry<ChunkPosition, TileEntity>> iterator() {
-                return new Iterator<>() {
-
-                    private final Iterator<? extends ICube> cubes = column.getLoadedCubes()
-                        .iterator();
-                    private Iterator<Entry<ChunkPosition, TileEntity>> curIt = !cubes.hasNext() ? null
-                        : cubes.next()
-                            .getTileEntityMap()
-                            .entrySet()
-                            .iterator();
-                    Entry<ChunkPosition, TileEntity> nextVal;
-
-                    @Override
-                    public boolean hasNext() {
-                        if (nextVal != null) {
-                            return true;
-                        }
-                        if (curIt == null) {
-                            return false;
-                        }
-                        while (!curIt.hasNext() && cubes.hasNext()) {
-                            curIt = cubes.next()
-                                .getTileEntityMap()
-                                .entrySet()
-                                .iterator();
-                        }
-                        if (!curIt.hasNext()) {
-                            return false;
-                        }
-                        nextVal = curIt.next();
-                        return true;
-                    }
-
-                    @Override
-                    public Entry<ChunkPosition, TileEntity> next() {
-                        if (hasNext()) {
-                            Entry<ChunkPosition, TileEntity> e = nextVal;
-                            nextVal = null;
-                            return e;
-                        }
-                        throw new NoSuchElementException();
-                    }
-                };
+                return iterate(Map::entrySet);
             }
 
             @Override
             public boolean remove(Object o) {
-                return ColumnTileEntityMap.this.remove(o) != null;
+                return contains(o) && ColumnTileEntityMap.this.remove(((Entry<?, ?>) o).getKey()) != null;
             }
 
             @Override
             public void clear() {
                 throw new UnsupportedOperationException();
+            }
+        };
+    }
+
+    private static ChunkPosition keyOf(TileEntity te) {
+        return new ChunkPosition(Coords.blockToLocal(te.xCoord), te.yCoord, Coords.blockToLocal(te.zCoord));
+    }
+
+    /**
+     * Iterates what {@code view} shows of the tile entities in each cube that is loaded now. Works on a copy of the
+     * list of loaded cubes, since the loop may load further cubes of this column.
+     */
+    private <T> Iterator<T> iterate(Function<Map<ChunkPosition, TileEntity>, Collection<T>> view) {
+        Iterator<ICube> cubes = new ArrayList<ICube>(column.getLoadedCubes()).iterator();
+
+        return new Iterator<>() {
+
+            private Iterator<T> inCube = Collections.emptyIterator();
+            private Iterator<T> last = inCube;
+
+            @Override
+            public boolean hasNext() {
+                while (!inCube.hasNext() && cubes.hasNext()) {
+                    inCube = view.apply(
+                        cubes.next()
+                            .getTileEntityMap())
+                        .iterator();
+                }
+                return inCube.hasNext();
+            }
+
+            @Override
+            public T next() {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
+                last = inCube;
+                return last.next();
+            }
+
+            @Override
+            public void remove() {
+                last.remove();
             }
         };
     }
